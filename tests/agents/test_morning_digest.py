@@ -106,3 +106,80 @@ def test_dds_persona_is_french():
     persona = _load_persona("dds")
     assert "français" in persona
     assert "interventions sans personne" in persona
+
+
+def _fr_agent(tmp_path, engine=None):
+    from openjarvis.agents.morning_digest import MorningDigestAgent
+
+    return MorningDigestAgent(
+        engine or MagicMock(),
+        "test-model",
+        tools=[],
+        persona="dds",
+        sections=["business", "calendar"],
+        timezone="Europe/Zurich",
+        honorific="Monsieur",
+        language="fr",
+        digest_store_path=str(tmp_path / "digest.db"),
+    )
+
+
+def test_french_system_prompt(tmp_path):
+    from datetime import datetime as real_datetime
+
+    import openjarvis.agents.morning_digest as mod
+
+    class _Fixed(real_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return real_datetime(2026, 12, 8, 6, 5, tzinfo=tz)
+
+    with patch.object(mod, "datetime", _Fixed):
+        prompt = _fr_agent(tmp_path)._build_system_prompt()
+
+    assert "Nous sommes le mardi 8 décembre 2026. Il est 06:05 (Europe/Zurich)." in (
+        prompt
+    )
+    assert "Formule d'adresse à utiliser : Monsieur" in prompt
+    assert "- ENTREPRISE (données « BUSINESS »)" in prompt
+    assert "- AGENDA (données « CALENDAR »)" in prompt
+    assert "Réponds uniquement en français" in prompt
+    # No English instruction left once the persona is set aside.
+    for english in ("Today is", "CONFIGURED SECTIONS", "ABSOLUTE RULES"):
+        assert english not in prompt
+
+
+def test_french_run_sends_french_instructions(tmp_path):
+    engine = MagicMock()
+    engine.generate.return_value = {
+        "content": "Bonjour Monsieur.",
+        "finish_reason": "stop",
+        "usage": {},
+    }
+    agent = _fr_agent(tmp_path, engine)
+    collect = ToolResult(
+        tool_name="digest_collect",
+        content="=== BUSINESS ===\n[odoo] Planning aujourd'hui : 2 intervention(s).",
+        success=True,
+    )
+    tts = ToolResult(tool_name="text_to_speech", content="", success=False)
+    with patch.object(agent._executor, "execute", side_effect=[collect, tts]):
+        result = agent.run("Briefing")
+
+    assert result.content == "Bonjour Monsieur."
+    user = engine.generate.call_args.args[0][1].text
+    assert user.startswith("Les données collectées ci-dessous")
+    assert "réponds en français" in user
+
+
+def test_unknown_language_falls_back_to_english(tmp_path):
+    from openjarvis.agents.morning_digest import MorningDigestAgent
+
+    agent = MorningDigestAgent(
+        MagicMock(),
+        "m",
+        tools=[],
+        language="de",
+        digest_store_path=str(tmp_path / "d.db"),
+    )
+    assert "CONFIGURED SECTIONS" in agent._build_system_prompt()

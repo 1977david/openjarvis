@@ -1753,6 +1753,8 @@ class DigestConfig:
         default_factory=lambda: ["github", "financial", "music", "fitness"]
     )
     honorific: str = "sir"
+    # Language of the briefing instructions given to the model: "en" or "fr".
+    language: str = "en"
     voice_id: str = ""
     voice_speed: float = 1.0
     tts_backend: str = "cartesia"

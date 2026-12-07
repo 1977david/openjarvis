@@ -107,6 +107,7 @@ schedule = "0 6 * * 1-6"
 timezone = "Europe/Zurich"
 persona = "dds"
 honorific = "Monsieur"
+language = "fr"                     # Consignes du briefing en français
 tts_backend = "kokoro"              # Voix locale : le briefing ne part pas dans le cloud
 voice_id = "ff_siwis"               # Voix française de Kokoro
 sections = ["business", "messages", "calendar"]
