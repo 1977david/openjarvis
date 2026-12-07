@@ -47,6 +47,7 @@ _BUILTIN_TOOL_MODULES = (
     "knowledge_sql",
     "apple_calendar",
     "odoo_tools",
+    "freshdesk_tools",
     "knowledge_search",
     "browser",
     "browser_axtree",

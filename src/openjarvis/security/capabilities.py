@@ -266,6 +266,8 @@ DEFAULT_TOOL_CAPABILITIES: Dict[str, List[str]] = {
     "file_read": [Capability.FILE_READ],
     "file_write": [Capability.FILE_WRITE],
     "get_pending_actions": [Capability.MEMORY_READ],
+    "freshdesk_ticket": [Capability.NETWORK_FETCH],
+    "freshdesk_tickets": [Capability.NETWORK_FETCH],
     "fx_macro_data": [Capability.NETWORK_FETCH],
     "get_weather": [Capability.NETWORK_FETCH],
     "git_commit": [Capability.FILE_WRITE],

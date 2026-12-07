@@ -613,6 +613,20 @@ def create_connectors_router():
                     api_key=req.token,
                 )
 
+            elif connector_id == "freshdesk":
+                domain = (req.config or {}).get("domain")
+                if not (req.token and domain):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Freshdesk needs a domain (config) and an API key "
+                        "(token)",
+                    )
+                from starlette.concurrency import run_in_threadpool
+
+                await run_in_threadpool(
+                    instance.configure, domain=str(domain), api_key=req.token
+                )
+
             elif connector_id == "weather":
                 if not req.token:
                     raise HTTPException(

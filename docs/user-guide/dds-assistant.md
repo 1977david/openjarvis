@@ -10,6 +10,7 @@ des clients restent sur la machine de l'entreprise (nLPD).
 jarvis init --preset dds-assistant --force
 ollama pull qwen3.5:9b
 jarvis connect odoo
+jarvis connect freshdesk
 jarvis
 ```
 
@@ -56,6 +57,29 @@ compte qui a accès au planning, aux présences et à la discussion.
 
 Pour déconnecter : `jarvis connect --disconnect odoo`.
 
+## Connecter Freshdesk
+
+L'assistant lit les tickets clients, **sans jamais y répondre ni les
+modifier** :
+
+- la liste des tickets récents (par défaut : ouverts et en attente), avec le
+  client, la priorité et la personne qui les suit ; les tickets **en retard**
+  et **non assignés** sont signalés ;
+- un ticket en entier : la demande du client, les réponses et les notes
+  internes.
+
+1. Dans Freshdesk : cliquer sur votre photo de profil en haut à droite →
+   **Paramètres du profil** → **Afficher la clé API**. Copier la clé.
+2. Sur l'ordinateur : `jarvis connect freshdesk`, puis donner l'adresse du
+   compte (`monentreprise.freshdesk.com`) et la clé. La clé est vérifiée
+   auprès de Freshdesk, puis enregistrée dans
+   `~/.openjarvis/connectors/freshdesk.json`, lisible par vous seul. Elle
+   n'est envoyée qu'à l'adresse `….freshdesk.com` du compte.
+3. Essayer : « Quels tickets clients sont en retard ? » ou « Résume le
+   ticket 1234 et propose une réponse ».
+
+Pour déconnecter : `jarvis connect --disconnect freshdesk`.
+
 ## Activer le briefing du matin
 
 1. Connecter Gmail et Google Agenda : `jarvis connect gdrive`
@@ -72,5 +96,4 @@ jarvis scheduler create --agent operative --schedule "30 17 * * 1-5" \
   --prompt "Prépare le planning de demain et signale les créneaux sans personne"
 ```
 
-Le connecteur Freshdesk n'existe pas encore : tant qu'il n'existe pas,
-l'assistant ne voit pas les tickets.
+L'assistant ne voit pas encore la comptabilité WinBIZ.

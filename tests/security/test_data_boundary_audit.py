@@ -46,6 +46,8 @@ EXPECTED_CONNECTOR_NETWORK_TOOLS = {
     "odoo_planning",
     "odoo_attendance",
     "odoo_messages",
+    "freshdesk_tickets",
+    "freshdesk_ticket",
 }
 EXPECTED_CLOUD_MEDIA_TOOLS = {
     "audio_transcribe",

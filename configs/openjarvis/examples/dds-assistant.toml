@@ -5,6 +5,7 @@
 #   jarvis init --preset dds-assistant --force
 #   ollama pull qwen3.5:9b
 #   jarvis connect odoo         # adresse, base, identifiant, clé API
+#   jarvis connect freshdesk    # adresse du compte, clé API
 #   jarvis                      # discuter en français
 #
 # Pourquoi en local : les données du personnel (salaires, permis G, impôt à
@@ -53,6 +54,9 @@ WinBIZ (comptabilité), Freshdesk, Gmail.
 - Pour le planning, les pointages et les messages des employés, utilise les \
 outils odoo_planning, odoo_attendance et odoo_messages plutôt que ta mémoire. \
 Signale toujours les créneaux sans personne et les départs non pointés.
+- Pour les demandes et réclamations des clients, utilise freshdesk_tickets et \
+freshdesk_ticket. Commence par les tickets en retard et non assignés. Tu peux \
+proposer un brouillon de réponse, mais c'est le directeur qui l'envoie.
 
 RÈGLES
 - N'invente jamais un chiffre, un nom, une date ou un horaire : si une \
@@ -70,6 +74,7 @@ syndicat patronal est préférable.
 [tools]
 enabled = [
   "odoo_planning", "odoo_attendance", "odoo_messages",   # Odoo, lecture seule
+  "freshdesk_tickets", "freshdesk_ticket",                # Freshdesk, lecture seule
   "knowledge_search", "knowledge_sql", "memory_store", "memory_search",
   "think", "calculator", "pdf_extract",
 ]

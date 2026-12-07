@@ -237,6 +237,8 @@ CONNECTOR_NETWORK_TOOLS = {
     "odoo_planning",
     "odoo_attendance",
     "odoo_messages",
+    "freshdesk_tickets",
+    "freshdesk_ticket",
 }
 CLOUD_MEDIA_TOOLS = {"audio_transcribe", "image_generate", "text_to_speech"}
 CLOUD_TTS_BACKENDS = {"cartesia", "elevenlabs", "openai", "openai_tts"}
@@ -1080,6 +1082,8 @@ def _audit_tool_surfaces(config: Any, builder: _FindingBuilder) -> None:
             paths.append("authenticated sync requests -> configured connector services")
         if connector_tools & {"odoo_planning", "odoo_attendance", "odoo_messages"}:
             paths.append("read-only JSON-RPC queries -> the configured Odoo server")
+        if connector_tools & {"freshdesk_tickets", "freshdesk_ticket"}:
+            paths.append("read-only REST requests -> the configured Freshdesk account")
         if "execute_pending_actions" in connector_tools:
             paths.append(
                 "queued action payloads -> Gmail, Google Calendar, or iMessage"
