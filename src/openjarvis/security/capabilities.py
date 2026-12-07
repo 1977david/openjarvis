@@ -287,6 +287,10 @@ DEFAULT_TOOL_CAPABILITIES: Dict[str, List[str]] = {
     "memory_retrieve": [Capability.MEMORY_READ],
     "memory_search": [Capability.MEMORY_READ],
     "memory_store": [Capability.MEMORY_WRITE],
+    # Read-only JSON-RPC queries to the user's configured Odoo server.
+    "odoo_attendance": [Capability.NETWORK_FETCH],
+    "odoo_messages": [Capability.NETWORK_FETCH],
+    "odoo_planning": [Capability.NETWORK_FETCH],
     "pause_scheduled_task": [Capability.SCHEDULE_CREATE],
     "pdf_extract": [Capability.FILE_READ],
     "queue_action": [Capability.MEMORY_WRITE],

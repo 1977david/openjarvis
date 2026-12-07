@@ -1,0 +1,383 @@
+"""Tests for the read-only Odoo connector and its agent tools."""
+
+from __future__ import annotations
+
+import importlib
+import json
+import stat
+from datetime import date, datetime
+from typing import Any, List
+from unittest.mock import patch
+
+import pytest
+
+from openjarvis.connectors.odoo import (
+    OdooConnector,
+    _html_to_text,
+    _normalize_url,
+)
+from openjarvis.core.registry import ConnectorRegistry
+
+_SLOTS = [
+    {
+        "id": 1,
+        "start_datetime": "2026-12-08 06:00:00",  # 07:00 in Zurich (CET)
+        "end_datetime": "2026-12-08 09:30:00",
+        "resource_id": [3, "Marie Dupont"],
+        "partner_id": [10, "Gérance du Lac"],
+        "name": "<p>Cage d'escalier</p>",
+    },
+    {
+        "id": 2,
+        "start_datetime": "2026-12-08 12:00:00",
+        "end_datetime": "2026-12-08 14:00:00",
+        "resource_id": False,
+        "partner_id": [11, "Bureau Martin"],
+        "name": False,
+    },
+]
+_ATTENDANCES = [
+    {
+        "id": 7,
+        "employee_id": [3, "Marie Dupont"],
+        "check_in": "2026-12-07 06:02:00",
+        "check_out": "2026-12-07 09:35:00",
+        "worked_hours": 3.55,
+        "in_latitude": 46.6,
+        "in_longitude": 6.2,
+    },
+    {
+        "id": 8,
+        "employee_id": [4, "Ana Silva"],
+        "check_in": "2026-12-07 12:00:00",
+        "check_out": False,
+        "worked_hours": 0,
+        "in_latitude": 0,
+        "in_longitude": 0,
+    },
+]
+_FIELDS = {
+    "planning.slot": [
+        "name",
+        "start_datetime",
+        "end_datetime",
+        "resource_id",
+        "partner_id",
+    ],
+    "hr.attendance": [
+        "employee_id",
+        "check_in",
+        "check_out",
+        "worked_hours",
+        "in_latitude",
+        "in_longitude",
+    ],
+    "mail.message": ["body", "author_id", "date", "res_id", "record_name"],
+}
+
+
+def _odoo_error() -> type:
+    """Current ``OdooError`` class.
+
+    Other suites ``importlib.reload`` connector modules, which replaces the
+    class; resolve it at call time so ``except OdooError`` keeps matching.
+    """
+    return importlib.import_module("openjarvis.connectors.odoo").OdooError
+
+
+class FakeOdoo:
+    """Minimal stand-in for Odoo's JSON-RPC endpoint."""
+
+    def __init__(self, *, uid: Any = 2, has_discuss: bool = True) -> None:
+        self.uid = uid
+        self.has_discuss = has_discuss
+        self.calls: List[tuple] = []
+
+    def __call__(self, url: str, service: str, method: str, args: Any) -> Any:
+        self.calls.append((url, service, method, list(args)))
+        if service == "common":
+            assert method == "authenticate"
+            return self.uid
+        db, uid, key, model, meth, margs, kwargs = args
+        assert meth in {"search_read", "fields_get"}, "connector must only read"
+        if meth == "fields_get":
+            if model not in _FIELDS:
+                raise _odoo_error()(f"Object {model} doesn't exist")
+            return {f: {"type": "char"} for f in _FIELDS[model]}
+        if model == "planning.slot":
+            return _SLOTS
+        if model == "hr.attendance":
+            return _ATTENDANCES
+        if model == "discuss.channel":
+            if not self.has_discuss:
+                raise _odoo_error()("Object discuss.channel doesn't exist")
+            return [{"id": 5, "name": "Claude IA – Marie Dupont"}]
+        if model == "mail.channel":
+            return [{"id": 6, "name": "Ancien canal"}]
+        if model == "mail.message":
+            return [
+                {
+                    "id": 99,
+                    "body": "<p>Je serai en retard &amp; désolée</p>",
+                    "author_id": [3, "Marie Dupont"],
+                    "date": "2026-12-07 05:45:00",
+                    "res_id": margs[0][1][2][0],
+                }
+            ]
+        raise AssertionError(f"unexpected model {model}")
+
+
+@pytest.fixture()
+def creds_path(tmp_path):
+    path = tmp_path / "odoo.json"
+    path.write_text(
+        json.dumps(
+            {
+                "url": "https://dds.example.ch",
+                "db": "dds",
+                "login": "direction@example.ch",
+                "api_key": "k",
+            }
+        )
+    )
+    return path
+
+
+@pytest.fixture()
+def fake():
+    odoo = FakeOdoo()
+    with patch("openjarvis.connectors.odoo._odoo_rpc", odoo):
+        yield odoo
+
+
+def test_registered():
+    ConnectorRegistry.register_value("odoo", OdooConnector)
+    cls = ConnectorRegistry.get("odoo")
+    assert cls.connector_id == "odoo"
+    assert [p[0] for p in cls.setup_prompts] == ["url", "db", "login", "api_key"]
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("https://dds.odoo.com/", "https://dds.odoo.com"),
+        ("https://dds.odoo.com/odoo", "https://dds.odoo.com"),
+        ("https://dds.odoo.com/web", "https://dds.odoo.com"),
+        ("http://localhost:8069", "http://localhost:8069"),
+    ],
+)
+def test_normalize_url(raw, expected):
+    assert _normalize_url(raw) == expected
+
+
+@pytest.mark.parametrize("raw", ["http://dds.odoo.com", "dds.odoo.com", ""])
+def test_normalize_url_rejects_insecure(raw):
+    with pytest.raises(ValueError):
+        _normalize_url(raw)
+
+
+def test_configure_validates_then_stores_privately(tmp_path, fake):
+    path = tmp_path / "sub" / "odoo.json"
+    conn = OdooConnector(credentials_path=str(path))
+    conn.configure(
+        url="https://dds.example.ch/odoo/", db="dds", login=" a@b.ch ", api_key="k"
+    )
+    saved = json.loads(path.read_text())
+    assert saved == {
+        "url": "https://dds.example.ch",
+        "db": "dds",
+        "login": "a@b.ch",
+        "api_key": "k",
+    }
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert conn.is_connected()
+
+
+def test_configure_rejected_login_writes_nothing(tmp_path):
+    path = tmp_path / "odoo.json"
+    conn = OdooConnector(credentials_path=str(path))
+    with patch("openjarvis.connectors.odoo._odoo_rpc", FakeOdoo(uid=False)):
+        with pytest.raises(_odoo_error()):
+            conn.configure(url="https://x.ch", db="d", login="l", api_key="k")
+    assert not path.exists()
+    assert not conn.is_connected()
+
+
+def test_disconnect(creds_path):
+    conn = OdooConnector(credentials_path=str(creds_path))
+    assert conn.is_connected()
+    conn.disconnect()
+    assert not creds_path.exists()
+    assert not conn.is_connected()
+
+
+def test_planning_converts_days_to_utc_bounds(creds_path, fake):
+    conn = OdooConnector(credentials_path=str(creds_path))
+    conn.planning(date(2026, 12, 8), date(2026, 12, 8), employee="Marie")
+    call = next(
+        c for c in fake.calls if c[3][3] == "planning.slot" and c[3][4] == "search_read"
+    )
+    domain = call[3][5][0]
+    # Local midnight in Zurich (UTC+1 in December) is 23:00 UTC the day before.
+    assert domain == [
+        ["start_datetime", "<", "2026-12-08 23:00:00"],
+        ["end_datetime", ">", "2026-12-07 23:00:00"],
+        ["resource_id.name", "ilike", "Marie"],
+    ]
+    # Fields this Odoo does not have (e.g. task_id) are not requested.
+    assert "task_id" not in call[3][6]["fields"]
+
+
+def test_format_slot_local_time_and_unassigned(creds_path):
+    conn = OdooConnector(credentials_path=str(creds_path))
+    assert conn.format_slot(_SLOTS[0]) == (
+        "08.12.2026 07:00–10:30 · Marie Dupont · Gérance du Lac · Cage d'escalier"
+    )
+    assert "SANS PERSONNE ASSIGNÉE" in conn.format_slot(_SLOTS[1])
+
+
+def test_format_attendance(creds_path):
+    conn = OdooConnector(credentials_path=str(creds_path))
+    assert conn.format_attendance(_ATTENDANCES[0]) == (
+        "Marie Dupont · arrivée 07.12.2026 07:02 · départ 10:35 · 3 h 33 "
+        "· GPS arrivée : oui"
+    )
+    line = conn.format_attendance(_ATTENDANCES[1])
+    assert "PAS DE DÉPART POINTÉ" in line
+    assert "GPS arrivée : non" in line
+
+
+def test_messages_fall_back_to_mail_channel(creds_path):
+    odoo = FakeOdoo(has_discuss=False)
+    with patch("openjarvis.connectors.odoo._odoo_rpc", odoo):
+        conn = OdooConnector(credentials_path=str(creds_path))
+        msgs = conn.channel_messages(datetime(2026, 12, 1).astimezone())
+    assert msgs[0]["channel_name"] == "Ancien canal"
+
+
+def test_html_to_text():
+    assert _html_to_text("<p>a &amp; b</p><p>c</p>") == "a & b\nc"
+
+
+def test_sync_documents(creds_path, fake):
+    conn = OdooConnector(credentials_path=str(creds_path))
+    docs = list(conn.sync())
+    types = [d.doc_type for d in docs]
+    assert types.count("planning") == 1  # both slots are on the same day
+    assert types.count("attendance") == 2
+    assert types.count("message") == 1
+    planning = docs[0]
+    assert planning.doc_id == "odoo:planning-2026-12-08"
+    assert planning.metadata["slots"] == 2
+    message = docs[-1]
+    assert message.content == (
+        "[07.12.2026 06:45] Claude IA – Marie Dupont — Marie Dupont : "
+        "Je serai en retard & désolée"
+    )
+    assert conn.sync_status().state == "idle"
+
+
+def test_connector_never_writes(creds_path, fake):
+    conn = OdooConnector(credentials_path=str(creds_path))
+    list(conn.sync())
+    methods = {c[3][4] for c in fake.calls if c[1] == "object"}
+    assert methods <= {"search_read", "fields_get"}
+
+
+# ---------------------------------------------------------------------------
+# Agent tools
+# ---------------------------------------------------------------------------
+
+
+def _tool(name: str, creds_path):
+    import openjarvis.tools.odoo_tools as mod
+
+    # The suite's autouse fixture clears registries; fresh-process registration
+    # is covered in tests/tools/test_tool_registration.py.
+    classes = {
+        "odoo_planning": mod.OdooPlanningTool,
+        "odoo_attendance": mod.OdooAttendanceTool,
+        "odoo_messages": mod.OdooMessagesTool,
+    }
+    cls = classes[name]
+    return cls(), patch.object(
+        mod, "_connector", lambda: OdooConnector(credentials_path=str(creds_path))
+    )
+
+
+def test_planning_tool_flags_unassigned(creds_path, fake):
+    tool, ctx = _tool("odoo_planning", creds_path)
+    with ctx:
+        result = tool.execute(start_date="2026-12-08")
+    assert result.success
+    assert result.content.startswith(
+        "2 créneau(x) le 08.12.2026, dont 1 SANS PERSONNE ASSIGNÉE :"
+    )
+    assert result.metadata == {"count": 2, "unassigned": 1}
+
+
+def test_attendance_tool_counts_open(creds_path, fake):
+    tool, ctx = _tool("odoo_attendance", creds_path)
+    with ctx:
+        result = tool.execute(start_date="2026-12-07", end_date="2026-12-07")
+    assert result.success
+    assert "dont 1 sans départ pointé" in result.content
+
+
+def test_messages_tool(creds_path, fake):
+    tool, ctx = _tool("odoo_messages", creds_path)
+    with ctx:
+        result = tool.execute(channel="Marie", hours_back=48)
+    assert result.success
+    assert "Je serai en retard" in result.content
+
+
+def test_tool_rejects_bad_range(creds_path, fake):
+    tool, ctx = _tool("odoo_planning", creds_path)
+    with ctx:
+        result = tool.execute(start_date="2026-12-08", end_date="2026-12-01")
+    assert not result.success
+    assert "Paramètre invalide" in result.content
+
+
+def test_tool_when_not_connected(tmp_path):
+    tool, ctx = _tool("odoo_planning", tmp_path / "missing.json")
+    with ctx:
+        result = tool.execute()
+    assert not result.success
+    assert "jarvis connect odoo" in result.content
+
+
+def test_cli_connect_prompts_and_configures(tmp_path, fake, monkeypatch):
+    from click.testing import CliRunner
+
+    from openjarvis.cli.connect_cmd import _connect_source
+
+    path = tmp_path / "odoo.json"
+
+    class _Registry:
+        @staticmethod
+        def contains(name):
+            return name == "odoo"
+
+        @staticmethod
+        def get(name):
+            return lambda: OdooConnector(credentials_path=str(path))
+
+    # setup_prompts is read from the class returned by the registry.
+    factory = _Registry.get("odoo")
+    factory.setup_prompts = OdooConnector.setup_prompts
+    monkeypatch.setattr(_Registry, "get", staticmethod(lambda name: factory))
+
+    import click
+
+    @click.command()
+    def run():
+        _connect_source(_Registry, "odoo")
+
+    result = CliRunner().invoke(
+        run, input="https://dds.example.ch\ndds\na@b.ch\nsecret\n"
+    )
+    assert "connected successfully" in result.output
+    assert "secret" not in result.output  # the API key is not echoed
+    assert json.loads(path.read_text())["db"] == "dds"

@@ -4,6 +4,7 @@
 # Installation :
 #   jarvis init --preset dds-assistant --force
 #   ollama pull qwen3.5:9b
+#   jarvis connect odoo         # adresse, base, identifiant, clé API
 #   jarvis                      # discuter en français
 #
 # Pourquoi en local : les données du personnel (salaires, permis G, impôt à
@@ -49,6 +50,9 @@ romande du nettoyage ; une partie sont frontaliers (permis G, impôt à la \
 source).
 - Outils de l'entreprise : Odoo (planning, pointages, messagerie interne), \
 WinBIZ (comptabilité), Freshdesk, Gmail.
+- Pour le planning, les pointages et les messages des employés, utilise les \
+outils odoo_planning, odoo_attendance et odoo_messages plutôt que ta mémoire. \
+Signale toujours les créneaux sans personne et les départs non pointés.
 
 RÈGLES
 - N'invente jamais un chiffre, un nom, une date ou un horaire : si une \
@@ -64,7 +68,11 @@ syndicat patronal est préférable.
 """
 
 [tools]
-enabled = ["knowledge_search", "knowledge_sql", "memory_store", "memory_search", "think", "calculator", "pdf_extract"]
+enabled = [
+  "odoo_planning", "odoo_attendance", "odoo_messages",   # Odoo, lecture seule
+  "knowledge_search", "knowledge_sql", "memory_store", "memory_search",
+  "think", "calculator", "pdf_extract",
+]
 
 [tools.storage]
 default_backend = "sqlite"

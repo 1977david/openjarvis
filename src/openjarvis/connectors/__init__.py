@@ -134,6 +134,11 @@ except ImportError:
     pass
 
 try:
+    import openjarvis.connectors.odoo  # noqa: F401
+except ImportError:
+    pass
+
+try:
     import openjarvis.connectors.hackernews  # noqa: F401
 except ImportError:
     pass

@@ -86,6 +86,10 @@ EXPECTED_TOOLS = {
     # apple_calendar.py
     "calendar_upcoming",
     "calendar_search",
+    # odoo_tools.py
+    "odoo_planning",
+    "odoo_attendance",
+    "odoo_messages",
     # knowledge_search.py
     "knowledge_search",
     # browser.py

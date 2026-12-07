@@ -594,6 +594,25 @@ def create_connectors_router():
                 # attribute or ``handle_callback`` hook.
                 instance.set_token(req.token)
 
+            elif connector_id == "odoo":
+                cfg = req.config or {}
+                url, db = cfg.get("url"), cfg.get("db")
+                if not (req.token and req.email and url and db):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Odoo needs url, db (config), login (email) "
+                        "and an API key (token)",
+                    )
+                from starlette.concurrency import run_in_threadpool
+
+                await run_in_threadpool(
+                    instance.configure,
+                    url=str(url),
+                    db=str(db),
+                    login=req.email,
+                    api_key=req.token,
+                )
+
             elif connector_id == "weather":
                 if not req.token:
                     raise HTTPException(
