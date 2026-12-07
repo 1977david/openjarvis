@@ -21,7 +21,6 @@ jarvis
 | Fuseau horaire | `Europe/Zurich` | Heures justes dans les réponses et les tâches programmées |
 | Sécurité | Masquage des données sensibles, confirmation avant chaque action | Rien n'est envoyé, modifié ou payé sans accord |
 | Briefing du matin | Personnalité `dds` en français, désactivé par défaut | À activer une fois Gmail connecté |
-| Slack | Désactivé par défaut | À activer une fois les jetons renseignés |
 
 ## Activer le briefing du matin
 
@@ -31,11 +30,6 @@ jarvis
 3. Dans `~/.openjarvis/config.toml`, passer `[digest] enabled = true`
 4. Tester : `jarvis digest --text-only`
 
-## Activer Slack
-
-1. Définir `SLACK_BOT_TOKEN` et `SLACK_APP_TOKEN` dans l'environnement
-2. Dans `~/.openjarvis/config.toml`, passer `[channel] enabled = true`
-
 ## Tâches programmées
 
 ```bash
@@ -44,5 +38,5 @@ jarvis scheduler create --agent operative --schedule "30 17 * * 1-5" \
   --prompt "Prépare le planning de demain et signale les créneaux sans personne"
 ```
 
-Les connecteurs directs vers Jobber, Odoo et Freshdesk ne sont pas encore
+Les connecteurs directs vers Odoo et Freshdesk ne sont pas encore
 disponibles : tant qu'ils n'existent pas, l'assistant ne voit pas ces données.

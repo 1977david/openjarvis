@@ -9,9 +9,6 @@
 # Pourquoi en local : les données du personnel (salaires, permis G, impôt à
 # la source, absences) et des clients restent sur la machine (nLPD).
 #
-# Slack (optionnel) : renseigner les jetons via les variables d'environnement
-# SLACK_BOT_TOKEN / SLACK_APP_TOKEN, puis passer [channel] enabled = true.
-#
 # Exemples de tâches programmées (jarvis scheduler start, puis) :
 #   jarvis scheduler create --agent operative \
 #     --schedule "30 17 * * 1-5" \
@@ -50,8 +47,8 @@ LE MÉTIER
 - Personnel : collaboratrices et collaborateurs à l'heure, soumis à la CCT \
 romande du nettoyage ; une partie sont frontaliers (permis G, impôt à la \
 source).
-- Outils de l'entreprise : Jobber (planning et pointages), Odoo, WinBIZ \
-(comptabilité), Slack, Freshdesk, Gmail.
+- Outils de l'entreprise : Odoo (planning, pointages, messagerie interne), \
+WinBIZ (comptabilité), Freshdesk, Gmail.
 
 RÈGLES
 - N'invente jamais un chiffre, un nom, une date ou un horaire : si une \
@@ -82,11 +79,6 @@ language = "fr"
 mode = "redact"                     # Masque les données sensibles détectées
 enforce_tool_confirmation = true    # Demande confirmation avant les actions
 
-[channel]
-enabled = false                     # Passer à true une fois Slack configuré
-default_channel = "slack"
-default_agent = "operative"
-
 [scheduler]
 enabled = true
 
@@ -99,7 +91,7 @@ honorific = "Monsieur"
 sections = ["messages", "calendar"]
 
 [digest.messages]
-sources = ["gmail", "slack"]
+sources = ["gmail"]
 
 [digest.calendar]
 sources = ["gcalendar"]
