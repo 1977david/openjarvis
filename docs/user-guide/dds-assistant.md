@@ -112,6 +112,10 @@ action :
   ou urgents ;
 - puis les e-mails Gmail et l'agenda, s'ils sont connectés.
 
+La personnalité française `dds` est fournie avec l'assistant. Pour la
+modifier, en copier une version dans `~/.openjarvis/prompts/personas/dds.md` :
+cette copie est alors utilisée à la place.
+
 Une source non connectée est simplement ignorée. Le briefing ne cite ni
 salaire, ni adresse privée, ni numéro de téléphone.
 
@@ -119,14 +123,12 @@ salaire, ni adresse privée, ni numéro de téléphone.
 
 1. Connecter Odoo et Freshdesk (voir plus haut). Pour les e-mails et
    l'agenda : `jarvis connect gdrive`.
-2. Copier la personnalité française à l'endroit où le briefing la cherche :
-   `mkdir -p ~/.openjarvis/prompts/personas && cp configs/openjarvis/prompts/personas/dds.md ~/.openjarvis/prompts/personas/`
-3. Dans `~/.openjarvis/config.toml`, passer `[digest] enabled = true`.
-4. Essayer en texte seulement : `jarvis digest --fresh --text-only`.
-5. Pour la voix, installer la synthèse vocale locale : `uv sync --extra voice`,
+2. Dans `~/.openjarvis/config.toml`, passer `[digest] enabled = true`.
+3. Essayer en texte seulement : `jarvis digest --fresh --text-only`.
+4. Pour la voix, installer la synthèse vocale locale : `uv sync --extra voice`,
    puis `jarvis digest --fresh`. La voix française `ff_siwis` de Kokoro tourne
    sur le Mac : le texte du briefing n'est envoyé à aucun service en ligne.
-6. Programmer le briefing : `jarvis digest --schedule "0 6 * * 1-6"`.
+5. Programmer le briefing : `jarvis digest --schedule "0 6 * * 1-6"`.
 
 ## Tâches programmées
 

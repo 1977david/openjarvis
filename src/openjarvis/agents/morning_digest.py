@@ -86,11 +86,29 @@ def _now_in(tz_name: str) -> datetime:
         return datetime.now()
 
 
+_PACKAGE_DIR = Path(__file__).resolve().parents[1]
+# Copy bundled into the wheel by hatch ``force-include`` (see pyproject.toml).
+PACKAGED_PERSONAS_DIR = _PACKAGE_DIR / "prompts" / "personas"
+# Canonical location in a source checkout, wherever the command is run from.
+SOURCE_PERSONAS_DIR = (
+    _PACKAGE_DIR.parents[1] / "configs" / "openjarvis" / "prompts" / "personas"
+)
+
+
 def _load_persona(persona_name: str) -> str:
-    """Load a persona prompt file by name."""
+    """Load a persona prompt file by name.
+
+    Looked up, in order: ``configs/openjarvis/prompts/personas`` under the
+    current directory, the user's ``<config-dir>/prompts/personas`` (where a
+    customised copy goes), then the personas shipped with OpenJarvis, so the
+    built-in ones work without copying them anywhere.
+    """
+    filename = f"{persona_name}.md"
     search_paths = [
-        Path("configs/openjarvis/prompts/personas") / f"{persona_name}.md",
-        get_config_dir() / "prompts" / "personas" / f"{persona_name}.md",
+        Path("configs/openjarvis/prompts/personas") / filename,
+        get_config_dir() / "prompts" / "personas" / filename,
+        PACKAGED_PERSONAS_DIR / filename,
+        SOURCE_PERSONAS_DIR / filename,
     ]
     for p in search_paths:
         if p.exists():

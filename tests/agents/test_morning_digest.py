@@ -183,3 +183,35 @@ def test_unknown_language_falls_back_to_english(tmp_path):
         digest_store_path=str(tmp_path / "d.db"),
     )
     assert "CONFIGURED SECTIONS" in agent._build_system_prompt()
+
+
+def test_builtin_persona_found_from_any_directory(tmp_path, monkeypatch):
+    """Shipped personas load without copying them to the config dir."""
+    from openjarvis.agents.morning_digest import _load_persona
+
+    monkeypatch.chdir(tmp_path)  # no configs/ under the current directory
+    monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path / "home"))
+    assert "français" in _load_persona("dds")
+
+
+def test_user_persona_copy_still_wins_over_builtin(tmp_path, monkeypatch):
+    import openjarvis.agents.morning_digest as mod
+
+    monkeypatch.chdir(tmp_path)
+    user_dir = tmp_path / "home"
+    (user_dir / "prompts" / "personas").mkdir(parents=True)
+    (user_dir / "prompts" / "personas" / "dds.md").write_text("Version perso")
+    monkeypatch.setattr(mod, "get_config_dir", lambda: user_dir)
+    assert mod._load_persona("dds") == "Version perso"
+
+
+def test_wheel_bundles_personas() -> None:
+    """Guard the packaging rule that ships the personas with the wheel."""
+    from pathlib import Path
+
+    import tomllib
+
+    pyproject = Path(__file__).resolve().parents[2] / "pyproject.toml"
+    data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    force_include = data["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
+    assert force_include.get("configs/openjarvis/prompts") == "openjarvis/prompts"
