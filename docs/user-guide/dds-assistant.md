@@ -22,7 +22,7 @@ jarvis
 | Langue | Français, vouvoiement, CHF, dates JJ.MM.AAAA | Habitudes de l'entreprise |
 | Fuseau horaire | `Europe/Zurich` | Heures justes dans les réponses et les tâches programmées |
 | Sécurité | Masquage des données sensibles, confirmation avant chaque action | Rien n'est envoyé, modifié ou payé sans accord |
-| Briefing du matin | Personnalité `dds` en français, désactivé par défaut | À activer une fois Gmail connecté |
+| Briefing du matin | Odoo, Freshdesk, e-mails et agenda, en français, voix locale ; désactivé par défaut | À activer une fois Odoo connecté |
 
 ## Connecter Odoo
 
@@ -98,13 +98,35 @@ modifier** :
 
 Pour déconnecter : `jarvis connect --disconnect freshdesk`.
 
-## Activer le briefing du matin
+## Briefing du matin
 
-1. Connecter Gmail et Google Agenda : `jarvis connect gdrive`
+Chaque matin du lundi au samedi à 6 h, l'assistant prépare un point de la
+journée, en français, lu à voix haute. Il commence par ce qui demande une
+action :
+
+- **Odoo** : nombre d'interventions du jour, créneaux sans personne aujourd'hui
+  ou demain, départs non pointés et pointages sans GPS d'hier, personnes
+  planifiées hier sans aucun pointage, messages des employés des dernières
+  24 h, factures clients en retard, factures fournisseurs à payer d'ici 7 jours ;
+- **Freshdesk** : tickets ouverts et nouveaux, tickets en retard, non assignés
+  ou urgents ;
+- puis les e-mails Gmail et l'agenda, s'ils sont connectés.
+
+Une source non connectée est simplement ignorée. Le briefing ne cite ni
+salaire, ni adresse privée, ni numéro de téléphone.
+
+### Activer
+
+1. Connecter Odoo et Freshdesk (voir plus haut). Pour les e-mails et
+   l'agenda : `jarvis connect gdrive`.
 2. Copier la personnalité française à l'endroit où le briefing la cherche :
    `mkdir -p ~/.openjarvis/prompts/personas && cp configs/openjarvis/prompts/personas/dds.md ~/.openjarvis/prompts/personas/`
-3. Dans `~/.openjarvis/config.toml`, passer `[digest] enabled = true`
-4. Tester : `jarvis digest --text-only`
+3. Dans `~/.openjarvis/config.toml`, passer `[digest] enabled = true`.
+4. Essayer en texte seulement : `jarvis digest --fresh --text-only`.
+5. Pour la voix, installer la synthèse vocale locale : `uv sync --extra voice`,
+   puis `jarvis digest --fresh`. La voix française `ff_siwis` de Kokoro tourne
+   sur le Mac : le texte du briefing n'est envoyé à aucun service en ligne.
+6. Programmer le briefing : `jarvis digest --schedule "0 6 * * 1-6"`.
 
 ## Tâches programmées
 

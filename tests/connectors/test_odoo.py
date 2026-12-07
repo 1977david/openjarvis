@@ -591,3 +591,68 @@ def test_invoices_tool_rejects_bad_kind(creds_path, fake):
     with ctx:
         result = tool.execute(kind="salaires")
     assert not result.success
+
+
+# ---------------------------------------------------------------------------
+# Morning briefing
+# ---------------------------------------------------------------------------
+
+
+def test_digest_lines(creds_path, fake, monkeypatch):
+    import openjarvis.connectors.odoo as odoo_mod
+
+    class _FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 8, 6, 0, tzinfo=tz)
+
+    monkeypatch.setattr(odoo_mod, "datetime", _FixedDatetime)
+    conn = OdooConnector(credentials_path=str(creds_path))
+    # Planned yesterday (07.12): Marie (clocked in) and Luc (no attendance).
+    yesterday_slot = {
+        "id": 3,
+        "start_datetime": "2026-12-07 07:00:00",
+        "end_datetime": "2026-12-07 09:00:00",
+        "resource_id": [5, "Luc Rey"],
+    }
+    original = conn.planning
+
+    def planning(start, end, employee=""):
+        if start == end == date(2026, 12, 7):
+            return [
+                yesterday_slot,
+                dict(_SLOTS[0], start_datetime="2026-12-07 06:00:00"),
+            ]
+        return original(start, end, employee)
+
+    monkeypatch.setattr(conn, "planning", planning)
+    fake.invoices = [
+        dict(_INVOICES[0], invoice_date_due="2026-11-30"),  # 8 days late
+    ]
+    lines = conn.digest_lines(hours_back=24)
+    text = "\n".join(lines)
+    assert lines[0] == "Planning aujourd'hui : 2 intervention(s)."
+    assert "Créneaux SANS PERSONNE aujourd'hui ou demain : 1." in text
+    assert "Départ non pointé hier : Ana Silva." in text
+    assert "Pointage sans GPS hier : Ana Silva." in text
+    assert "Planifié(e)s hier sans aucun pointage : Luc Rey." in text
+    assert "Messages Odoo des dernières 24 h : 1." in text
+    assert "Marie Dupont : Je serai en retard & désolée" in text
+    assert "Factures clients EN RETARD : 1, pour CHF 1'250.50." in text
+    # Same fake list is returned for suppliers: one bill, already due.
+    assert (
+        "Factures fournisseurs à payer d'ici 7 jours : 1, pour CHF 1'250.50, "
+        "dont 1 déjà échue(s)." in text
+    )
+
+
+def test_digest_lines_survive_a_failing_part(creds_path, fake, monkeypatch):
+    conn = OdooConnector(credentials_path=str(creds_path))
+
+    def no_rights(*args, **kwargs):
+        raise _odoo_error()("Accès refusé à account.move")
+
+    monkeypatch.setattr(conn, "invoices", no_rights)
+    lines = conn.digest_lines()
+    assert lines[0].startswith("Planning aujourd'hui")
+    assert lines[-1] == "(lecture impossible : Accès refusé à account.move)"

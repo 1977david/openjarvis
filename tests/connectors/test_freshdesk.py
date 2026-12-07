@@ -321,3 +321,24 @@ def test_tool_when_not_connected(tmp_path):
         result = tool.execute()
     assert not result.success
     assert "jarvis connect freshdesk" in result.content
+
+
+def test_digest_lines(creds_path, fake, monkeypatch):
+    import openjarvis.connectors.freshdesk as fd_mod
+
+    class _FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW if tz else NOW.replace(tzinfo=None)
+
+    monkeypatch.setattr(fd_mod, "datetime", _FixedDatetime)
+    urgent = dict(_TICKETS[1], id=104, priority=4, created_at="2026-12-07T10:00:00Z")
+    fake_tickets = [_TICKETS[0], _TICKETS[1], urgent]
+    conn = FreshdeskConnector(credentials_path=str(creds_path))
+    monkeypatch.setattr(conn, "tickets", lambda since, statuses=None: fake_tickets)
+    lines = conn.digest_lines(hours_back=24)
+    assert lines[0] == ("Tickets clients ouverts : 3, dont 1 nouveau(x) depuis 24 h.")
+    assert "Tickets EN RETARD : 1." in lines
+    assert any(line.startswith("  #101") for line in lines)
+    assert "Tickets non assignés : 2." in lines
+    assert any(line.startswith("  URGENT #104") for line in lines)

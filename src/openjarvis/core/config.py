@@ -1770,6 +1770,11 @@ class DigestConfig:
     world: DigestSectionConfig = field(
         default_factory=lambda: DigestSectionConfig(sources=[])
     )
+    # Business operations (planning, time tracking, tickets, invoices).
+    # Not in the default ``sections``: add "business" to enable it.
+    business: DigestSectionConfig = field(
+        default_factory=lambda: DigestSectionConfig(sources=["odoo", "freshdesk"])
+    )
 
 
 @dataclass

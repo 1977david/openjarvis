@@ -18,6 +18,11 @@ from openjarvis.core.registry import AgentRegistry
 from openjarvis.core.types import Message, Role, ToolCall
 
 _SECTION_PROMPTS = {
+    "business": (
+        "BUSINESS — Lead with operations needing action today: unassigned "
+        "shifts, missing check-ins or check-outs, overdue customer tickets, "
+        "overdue customer invoices and supplier bills due."
+    ),
     "messages": "MESSAGES — Prioritize provided messages or tasks needing action.",
     "calendar": "CALENDAR — Cover only provided upcoming events.",
     "health": "HEALTH — Describe only supported trends; omit raw measurements.",
@@ -100,6 +105,7 @@ class MorningDigestAgent(ToolUsingAgent):
     def _resolve_sources(self) -> List[str]:
         """Get the list of connector IDs to query."""
         default_source_map = {
+            "business": ["odoo", "freshdesk"],
             "messages": [
                 "gmail",
                 "slack",

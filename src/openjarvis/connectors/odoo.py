@@ -600,6 +600,117 @@ class OdooConnector(BaseConnector):
     def sync_status(self) -> SyncStatus:
         return self._status
 
+    # ------------------------------------------------------------------
+    # Morning briefing
+    # ------------------------------------------------------------------
+
+    def digest_lines(self, *, hours_back: float = 24, **_: Any) -> List[str]:
+        """Short French lines on what needs action today, for the briefing.
+
+        Each part is read independently: if the account lacks a right (for
+        instance no access to invoicing), the other parts are still reported.
+        """
+        now = datetime.now(self._tz)
+        today = now.date()
+        yesterday = today - timedelta(days=1)
+        tomorrow = today + timedelta(days=1)
+        lines: List[str] = []
+
+        def part(build: Any) -> None:
+            try:
+                lines.extend(build())
+            except Exception as exc:  # noqa: BLE001 — keep the other parts
+                lines.append(f"(lecture impossible : {exc})")
+
+        def planning() -> List[str]:
+            out: List[str] = []
+            slots = self.planning(today, tomorrow)
+            todays = [s for s in slots if self._slot_day(s) == today]
+            out.append(f"Planning aujourd'hui : {len(todays)} intervention(s).")
+            empty = [
+                s for s in slots if not (s.get("resource_id") or s.get("employee_id"))
+            ]
+            if empty:
+                out.append(
+                    f"Créneaux SANS PERSONNE aujourd'hui ou demain : {len(empty)}."
+                )
+                out.extend("  " + self.format_slot(s) for s in empty[:5])
+            return out
+
+        def attendance() -> List[str]:
+            out: List[str] = []
+            rows = self.attendances(yesterday, yesterday)
+            open_rows = [r for r in rows if not r.get("check_out")]
+            if open_rows:
+                names = sorted({_m2o_name(r.get("employee_id")) for r in open_rows})
+                out.append("Départ non pointé hier : " + ", ".join(names) + ".")
+            if rows and "in_latitude" in rows[0]:
+                no_gps = sorted(
+                    {
+                        _m2o_name(r.get("employee_id"))
+                        for r in rows
+                        if not (r.get("in_latitude") or r.get("in_longitude"))
+                    }
+                )
+                if no_gps:
+                    out.append("Pointage sans GPS hier : " + ", ".join(no_gps) + ".")
+            planned = {
+                _m2o_name(s.get("resource_id")) or _m2o_name(s.get("employee_id"))
+                for s in self.planning(yesterday, yesterday)
+                if self._slot_day(s) == yesterday
+            } - {""}
+            clocked = {_m2o_name(r.get("employee_id")) for r in rows}
+            missing = sorted(planned - clocked)
+            if missing:
+                out.append(
+                    "Planifié(e)s hier sans aucun pointage : "
+                    + ", ".join(missing)
+                    + "."
+                )
+            return out
+
+        def messages() -> List[str]:
+            msgs = self.channel_messages(now - timedelta(hours=hours_back))
+            if not msgs:
+                return []
+            out = [f"Messages Odoo des dernières {int(hours_back)} h : {len(msgs)}."]
+            for msg in msgs[-5:]:
+                author = _m2o_name(msg.get("author_id")) or "?"
+                text = _html_to_text(str(msg.get("body") or "")).replace("\n", " ")
+                out.append(f"  {author} : {text[:160]}")
+            return out
+
+        def invoices() -> List[str]:
+            out: List[str] = []
+            customers = self.invoices("clients")
+            late = [i for i in customers if self.days_overdue(i, today)]
+            if late:
+                total = sum(self.signed_residual(i) for i in late)
+                out.append(
+                    f"Factures clients EN RETARD : {len(late)}, "
+                    f"pour {format_chf(total)}."
+                )
+            week = today + timedelta(days=7)
+            bills = self.invoices("fournisseurs", due_before=week)
+            if bills:
+                total = sum(self.signed_residual(i) for i in bills)
+                overdue = sum(1 for i in bills if self.days_overdue(i, today))
+                line = (
+                    f"Factures fournisseurs à payer d'ici 7 jours : {len(bills)}, "
+                    f"pour {format_chf(total)}"
+                )
+                line += f", dont {overdue} déjà échue(s)." if overdue else "."
+                out.append(line)
+            return out
+
+        for build in (planning, attendance, messages, invoices):
+            part(build)
+        return lines
+
+    def _slot_day(self, slot: Dict[str, Any]) -> Optional[date]:
+        local = self._local(slot.get("start_datetime"))
+        return local.date() if local else None
+
     def mcp_tools(self) -> List[ToolSpec]:
         day_props = {
             "start_date": {

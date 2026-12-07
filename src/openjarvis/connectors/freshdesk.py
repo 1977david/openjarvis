@@ -335,6 +335,31 @@ class FreshdeskConnector(BaseConnector):
     def sync_status(self) -> SyncStatus:
         return self._status
 
+    def digest_lines(self, *, hours_back: float = 24, **_: Any) -> List[str]:
+        """Short French lines on open tickets, for the morning briefing."""
+        now = datetime.now(timezone.utc)
+        tickets = self.tickets(now - timedelta(days=self._days_behind), _OPEN_STATUSES)
+        new = [
+            t
+            for t in tickets
+            if (_parse_ts(t.get("created_at")) or now)
+            >= now - timedelta(hours=hours_back)
+        ]
+        late = [t for t in tickets if self.is_overdue(t, now)]
+        unassigned = [t for t in tickets if not t.get("responder_id")]
+        lines = [
+            f"Tickets clients ouverts : {len(tickets)}, dont {len(new)} nouveau(x) "
+            f"depuis {int(hours_back)} h."
+        ]
+        if late:
+            lines.append(f"Tickets EN RETARD : {len(late)}.")
+            lines.extend("  " + self.format_ticket_line(t, now) for t in late[:5])
+        if unassigned:
+            lines.append(f"Tickets non assignés : {len(unassigned)}.")
+        urgent = [t for t in tickets if t.get("priority") == 4 and t not in late]
+        lines.extend("  URGENT " + self.format_ticket_line(t, now) for t in urgent[:3])
+        return lines
+
     def mcp_tools(self) -> List[ToolSpec]:
         return [
             ToolSpec(

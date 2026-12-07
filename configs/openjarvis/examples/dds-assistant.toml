@@ -102,12 +102,17 @@ enforce_tool_confirmation = true    # Demande confirmation avant les actions
 enabled = true
 
 [digest]
-enabled = false                     # Briefing du matin : passer à true une fois Gmail connecté
+enabled = false                     # Briefing du matin : passer à true une fois Odoo connecté
 schedule = "0 6 * * 1-6"
 timezone = "Europe/Zurich"
 persona = "dds"
 honorific = "Monsieur"
-sections = ["messages", "calendar"]
+tts_backend = "kokoro"              # Voix locale : le briefing ne part pas dans le cloud
+voice_id = "ff_siwis"               # Voix française de Kokoro
+sections = ["business", "messages", "calendar"]
+
+[digest.business]                   # Planning, pointages, factures, tickets clients
+sources = ["odoo", "freshdesk"]
 
 [digest.messages]
 sources = ["gmail"]

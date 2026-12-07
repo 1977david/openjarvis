@@ -81,3 +81,28 @@ def test_load_persona():
     # Nonexistent persona returns empty string
     result = _load_persona("nonexistent_persona_xyz")
     assert result == ""
+
+
+def test_business_section_defaults_to_odoo_and_freshdesk(tmp_path):
+    from openjarvis.agents.morning_digest import MorningDigestAgent
+
+    agent = MorningDigestAgent(
+        MagicMock(),
+        "test-model",
+        tools=[],
+        persona="dds",
+        sections=["business", "calendar"],
+        digest_store_path=str(tmp_path / "digest.db"),
+    )
+
+    assert set(agent._resolve_sources()) == {"odoo", "freshdesk", "gcalendar"}
+    prompt = agent._build_system_prompt()
+    assert "BUSINESS — Lead with operations needing action today" in prompt
+
+
+def test_dds_persona_is_french():
+    from openjarvis.agents.morning_digest import _load_persona
+
+    persona = _load_persona("dds")
+    assert "français" in persona
+    assert "interventions sans personne" in persona
