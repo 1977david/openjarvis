@@ -237,6 +237,7 @@ CONNECTOR_NETWORK_TOOLS = {
     "odoo_planning",
     "odoo_attendance",
     "odoo_messages",
+    "odoo_invoices",
     "freshdesk_tickets",
     "freshdesk_ticket",
 }
@@ -1080,7 +1081,12 @@ def _audit_tool_surfaces(config: Any, builder: _FindingBuilder) -> None:
         paths = []
         if "digest_collect" in connector_tools:
             paths.append("authenticated sync requests -> configured connector services")
-        if connector_tools & {"odoo_planning", "odoo_attendance", "odoo_messages"}:
+        if connector_tools & {
+            "odoo_planning",
+            "odoo_attendance",
+            "odoo_messages",
+            "odoo_invoices",
+        }:
             paths.append("read-only JSON-RPC queries -> the configured Odoo server")
         if connector_tools & {"freshdesk_tickets", "freshdesk_ticket"}:
             paths.append("read-only REST requests -> the configured Freshdesk account")

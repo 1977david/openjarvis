@@ -169,3 +169,80 @@ class OdooMessagesTool(BaseTool):
             )
 
         return _run(self.tool_id, body)
+
+
+@ToolRegistry.register("odoo_invoices")
+class OdooInvoicesTool(BaseTool):
+    """Customer or supplier invoices from Odoo, overdue ones flagged."""
+
+    tool_id = "odoo_invoices"
+
+    @property
+    def spec(self) -> ToolSpec:
+        return _spec(3)
+
+    def execute(self, **params: Any) -> ToolResult:
+        from openjarvis.connectors.odoo import INVOICE_KINDS, format_chf
+
+        def body(connector: Any) -> ToolResult:
+            kind = str(params.get("kind") or "clients").strip().lower()
+            if kind not in INVOICE_KINDS:
+                raise ValueError("kind doit être « clients » ou « fournisseurs »")
+            status = str(params.get("status") or "impayees").strip().lower()
+            if status not in {"impayees", "toutes"}:
+                raise ValueError("status doit être « impayees » ou « toutes »")
+            unpaid_only = status == "impayees"
+            today = datetime.now(connector._tz).date()
+            since = None
+            if not unpaid_only:
+                days = max(1, min(int(params.get("days_back") or 90), 3 * 366))
+                since = today - timedelta(days=days)
+            due_before = None
+            if params.get("due_within_days") not in (None, ""):
+                due_before = today + timedelta(
+                    days=max(0, int(params["due_within_days"]))
+                )
+            partner = str(params.get("partner") or "").strip()
+            rows = connector.invoices(
+                kind,
+                unpaid_only=unpaid_only,
+                partner=partner,
+                since=since,
+                due_before=due_before,
+            )
+
+            who = "clients" if kind == "clients" else "fournisseurs"
+            label = f"factures {who} " + ("impayées" if unpaid_only else "")
+            if not rows:
+                content = f"Aucune {label.strip()} trouvée dans Odoo."
+                if kind == "clients":
+                    content += (
+                        " (Les factures clients antérieures au 01.01.2027 sont "
+                        "dans WinBIZ.)"
+                    )
+                return ToolResult(
+                    tool_name=self.tool_id,
+                    content=content,
+                    success=True,
+                    metadata={"count": 0},
+                )
+
+            late = [r for r in rows if connector.days_overdue(r, today)]
+            header = f"{len(rows)} {label.strip()}"
+            if unpaid_only:
+                total = sum(connector.signed_residual(r) for r in rows)
+                header += f", reste dû {format_chf(total)}"
+                if late:
+                    late_total = sum(connector.signed_residual(r) for r in late)
+                    header += (
+                        f", dont {len(late)} EN RETARD pour {format_chf(late_total)}"
+                    )
+            lines = [connector.format_invoice(r, today) for r in rows]
+            return ToolResult(
+                tool_name=self.tool_id,
+                content=header + " :\n" + "\n".join(lines),
+                success=True,
+                metadata={"count": len(rows), "overdue": len(late)},
+            )
+
+        return _run(self.tool_id, body)

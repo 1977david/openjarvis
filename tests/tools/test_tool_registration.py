@@ -90,6 +90,7 @@ EXPECTED_TOOLS = {
     "odoo_planning",
     "odoo_attendance",
     "odoo_messages",
+    "odoo_invoices",
     # freshdesk_tools.py
     "freshdesk_tickets",
     "freshdesk_ticket",

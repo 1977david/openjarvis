@@ -46,6 +46,7 @@ EXPECTED_CONNECTOR_NETWORK_TOOLS = {
     "odoo_planning",
     "odoo_attendance",
     "odoo_messages",
+    "odoo_invoices",
     "freshdesk_tickets",
     "freshdesk_ticket",
 }

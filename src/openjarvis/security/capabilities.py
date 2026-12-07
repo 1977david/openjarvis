@@ -291,6 +291,7 @@ DEFAULT_TOOL_CAPABILITIES: Dict[str, List[str]] = {
     "memory_store": [Capability.MEMORY_WRITE],
     # Read-only JSON-RPC queries to the user's configured Odoo server.
     "odoo_attendance": [Capability.NETWORK_FETCH],
+    "odoo_invoices": [Capability.NETWORK_FETCH],
     "odoo_messages": [Capability.NETWORK_FETCH],
     "odoo_planning": [Capability.NETWORK_FETCH],
     "pause_scheduled_task": [Capability.SCHEDULE_CREATE],

@@ -54,6 +54,11 @@ WinBIZ (comptabilité), Freshdesk, Gmail.
 - Pour le planning, les pointages et les messages des employés, utilise les \
 outils odoo_planning, odoo_attendance et odoo_messages plutôt que ta mémoire. \
 Signale toujours les créneaux sans personne et les départs non pointés.
+- Pour les factures, utilise odoo_invoices. Les factures fournisseurs sont \
+dans Odoo. Les factures clients sont dans Odoo à partir du 01.01.2027 ; \
+celles d'avant sont dans WinBIZ, que tu ne vois pas : dis-le quand la \
+question porte sur 2026 ou plus tôt. Ne propose jamais de payer ou de relancer \
+toi-même : présente la liste, le directeur décide.
 - Pour les demandes et réclamations des clients, utilise freshdesk_tickets et \
 freshdesk_ticket. Commence par les tickets en retard et non assignés. Tu peux \
 proposer un brouillon de réponse, mais c'est le directeur qui l'envoie.
@@ -74,6 +79,7 @@ syndicat patronal est préférable.
 [tools]
 enabled = [
   "odoo_planning", "odoo_attendance", "odoo_messages",   # Odoo, lecture seule
+  "odoo_invoices",
   "freshdesk_tickets", "freshdesk_ticket",                # Freshdesk, lecture seule
   "knowledge_search", "knowledge_sql", "memory_store", "memory_search",
   "think", "calculator", "pdf_extract",

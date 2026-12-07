@@ -33,7 +33,10 @@ L'assistant lit dans Odoo, **sans jamais rien y modifier** :
 - les **pointages** (module Présences) : arrivées, départs, heures, GPS, avec
   les départs non pointés ;
 - les **messages** des canaux de discussion (par ex. les canaux
-  « Claude IA – Prénom Nom »).
+  « Claude IA – Prénom Nom ») ;
+- les **factures** (module Facturation) : factures clients impayées et en
+  retard, factures fournisseurs à payer, total dû par client. Les avoirs sont
+  déduits des totaux.
 
 1. Dans Odoo : cliquer sur votre nom en haut à droite → **Mon profil /
    Préférences** → onglet **Sécurité du compte** → **Nouvelle clé API**.
@@ -53,7 +56,22 @@ la bloquent ; dans ce cas, `jarvis connect odoo` affiche une erreur de
 connexion.
 
 Le compte utilisé ne voit que ce que ses droits Odoo permettent : utilisez un
-compte qui a accès au planning, aux présences et à la discussion.
+compte qui a accès au planning, aux présences, à la discussion et à la
+facturation.
+
+### Factures : passage de WinBIZ à Odoo
+
+Les factures clients sont faites dans WinBIZ jusqu'au 31.12.2026, puis dans
+Odoo dès le 01.01.2027. L'assistant ne lit que celles d'Odoo. Pour qu'il voie
+aussi les factures clients WinBIZ encore impayées au moment du passage :
+
+1. Début janvier 2027, dans WinBIZ, exporter la **liste des débiteurs
+   ouverts** au format CSV et l'enregistrer sur le Mac, par exemple dans
+   `~/Documents/Exports WinBIZ/`.
+2. Lancer `jarvis memory index ~/Documents/Exports\ WinBIZ/`.
+
+L'assistant pourra alors répondre à partir de cette liste, mais elle ne se met
+pas à jour toute seule : refaire l'export si des clients paient entre-temps.
 
 Pour déconnecter : `jarvis connect --disconnect odoo`.
 

@@ -56,6 +56,49 @@ _ATTENDANCES = [
         "in_longitude": 0,
     },
 ]
+_INVOICES = [
+    {
+        "id": 21,
+        "name": "INV/2027/0001",
+        "partner_id": [10, "Gérance du Lac"],
+        "move_type": "out_invoice",
+        "invoice_date": "2027-01-05",
+        "invoice_date_due": "2027-02-04",
+        "amount_total": 1250.5,
+        "amount_residual": 1250.5,
+        "currency_id": [5, "CHF"],
+        "payment_state": "not_paid",
+        "ref": False,
+    },
+    {
+        "id": 22,
+        "name": "INV/2027/0002",
+        "partner_id": [11, "Bureau Martin"],
+        "move_type": "out_invoice",
+        "invoice_date": "2027-02-01",
+        "invoice_date_due": "2027-03-03",
+        "amount_total": 12000.0,
+        "amount_residual": 2000.0,
+        "currency_id": [5, "CHF"],
+        "payment_state": "partial",
+        "ref": "Contrat annuel",
+    },
+    {
+        "id": 23,
+        "name": "RINV/2027/0001",
+        "partner_id": [10, "Gérance du Lac"],
+        "move_type": "out_refund",
+        "invoice_date": "2027-01-20",
+        "invoice_date_due": "2027-01-20",
+        "amount_total": 80.0,
+        "amount_residual": 80.0,
+        "currency_id": [5, "CHF"],
+        "payment_state": "not_paid",
+        "ref": False,
+    },
+]
+TODAY = date(2027, 2, 16)
+
 _FIELDS = {
     "planning.slot": [
         "name",
@@ -73,6 +116,19 @@ _FIELDS = {
         "in_longitude",
     ],
     "mail.message": ["body", "author_id", "date", "res_id", "record_name"],
+    "account.move": [
+        "name",
+        "ref",
+        "partner_id",
+        "move_type",
+        "invoice_date",
+        "invoice_date_due",
+        "amount_total",
+        "amount_residual",
+        "currency_id",
+        "payment_state",
+        "state",
+    ],
 }
 
 
@@ -92,6 +148,8 @@ class FakeOdoo:
         self.uid = uid
         self.has_discuss = has_discuss
         self.calls: List[tuple] = []
+        self.invoices: List[dict] = list(_INVOICES)
+        self.last_invoice_domain: Any = None
 
     def __call__(self, url: str, service: str, method: str, args: Any) -> Any:
         self.calls.append((url, service, method, list(args)))
@@ -114,6 +172,9 @@ class FakeOdoo:
             return [{"id": 5, "name": "Claude IA – Marie Dupont"}]
         if model == "mail.channel":
             return [{"id": 6, "name": "Ancien canal"}]
+        if model == "account.move":
+            self.last_invoice_domain = margs[0]
+            return [dict(inv) for inv in self.invoices]
         if model == "mail.message":
             return [
                 {
@@ -298,6 +359,7 @@ def _tool(name: str, creds_path):
         "odoo_planning": mod.OdooPlanningTool,
         "odoo_attendance": mod.OdooAttendanceTool,
         "odoo_messages": mod.OdooMessagesTool,
+        "odoo_invoices": mod.OdooInvoicesTool,
     }
     cls = classes[name]
     return cls(), patch.object(
@@ -381,3 +443,151 @@ def test_cli_connect_prompts_and_configures(tmp_path, fake, monkeypatch):
     assert "connected successfully" in result.output
     assert "secret" not in result.output  # the API key is not echoed
     assert json.loads(path.read_text())["db"] == "dds"
+
+
+# ---------------------------------------------------------------------------
+# Invoices
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "amount, expected",
+    [
+        (1250.5, "CHF 1'250.50"),
+        (0, "CHF 0.00"),
+        (1234567.891, "CHF 1'234'567.89"),
+        (-80, "CHF -80.00"),
+        (None, "CHF 0.00"),
+    ],
+)
+def test_format_chf(amount, expected):
+    from openjarvis.connectors.odoo import format_chf
+
+    assert format_chf(amount) == expected
+
+
+def test_invoices_domain_reads_only_posted_unpaid(creds_path, fake):
+    conn = OdooConnector(credentials_path=str(creds_path))
+    conn.invoices("fournisseurs", partner="Migros", due_before=date(2027, 2, 23))
+    assert fake.last_invoice_domain == [
+        ["move_type", "in", ["in_invoice", "in_refund"]],
+        ["state", "=", "posted"],
+        ["payment_state", "in", ["not_paid", "partial"]],
+        ["partner_id.name", "ilike", "Migros"],
+        ["invoice_date_due", "<=", "2027-02-23"],
+    ]
+
+
+def test_invoices_all_with_since(creds_path, fake):
+    conn = OdooConnector(credentials_path=str(creds_path))
+    conn.invoices("clients", unpaid_only=False, since=date(2026, 11, 18))
+    assert fake.last_invoice_domain == [
+        ["move_type", "in", ["out_invoice", "out_refund"]],
+        ["state", "=", "posted"],
+        ["invoice_date", ">=", "2026-11-18"],
+    ]
+
+
+def test_invoices_reject_unknown_kind(creds_path, fake):
+    conn = OdooConnector(credentials_path=str(creds_path))
+    with pytest.raises(ValueError):
+        conn.invoices("salaires")
+
+
+def test_invoices_odoo13_field_names(creds_path, fake):
+    legacy = [
+        "name",
+        "partner_id",
+        "type",
+        "invoice_payment_state",
+        "invoice_date_due",
+        "amount_residual",
+    ]
+    fake.invoices = [
+        {
+            "id": 1,
+            "name": "F1",
+            "type": "out_invoice",
+            "invoice_payment_state": "not_paid",
+        }
+    ]
+    with patch.dict(_FIELDS, {"account.move": legacy}):
+        conn = OdooConnector(credentials_path=str(creds_path))
+        rows = conn.invoices("clients")
+    assert fake.last_invoice_domain[0] == ["type", "in", ["out_invoice", "out_refund"]]
+    assert fake.last_invoice_domain[2] == [
+        "invoice_payment_state",
+        "in",
+        ["not_paid", "partial"],
+    ]
+    assert rows[0]["move_type"] == "out_invoice"
+    assert rows[0]["payment_state"] == "not_paid"
+
+
+def test_format_invoice(creds_path):
+    conn = OdooConnector(credentials_path=str(creds_path))
+    assert conn.format_invoice(_INVOICES[0], TODAY) == (
+        "Facture INV/2027/0001 · Gérance du Lac · du 05.01.2027 · "
+        "échéance 04.02.2027 · total CHF 1'250.50 · reste CHF 1'250.50 · "
+        "EN RETARD de 12 jour(s)"
+    )
+    partial = conn.format_invoice(_INVOICES[1], TODAY)
+    assert "reste CHF 2'000.00" in partial and "réf. Contrat annuel" in partial
+    assert "EN RETARD" not in partial
+    refund = conn.format_invoice(_INVOICES[2], TODAY)
+    assert refund.startswith("Avoir RINV/2027/0001")
+    assert "EN RETARD" not in refund  # a credit note is owed by DDS, not late
+    paid = dict(_INVOICES[0], payment_state="paid", amount_residual=0)
+    assert conn.format_invoice(paid, TODAY).endswith("payée")
+
+
+def test_invoices_tool_totals_and_overdue(creds_path, fake, monkeypatch):
+    import openjarvis.tools.odoo_tools as mod
+
+    class _FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2027, 2, 16, 9, 0, tzinfo=tz)
+
+    monkeypatch.setattr(mod, "datetime", _FixedDatetime)
+    tool, ctx = _tool("odoo_invoices", creds_path)
+    with ctx:
+        result = tool.execute()
+    assert result.success
+    # 1'250.50 + 2'000.00 - 80.00 (credit note)
+    assert result.content.startswith(
+        "3 factures clients impayées, reste dû CHF 3'170.50, "
+        "dont 1 EN RETARD pour CHF 1'250.50 :"
+    )
+    assert result.metadata == {"count": 3, "overdue": 1}
+
+
+def test_invoices_tool_due_within_days(creds_path, fake, monkeypatch):
+    import openjarvis.tools.odoo_tools as mod
+
+    class _FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2027, 2, 16, 9, 0, tzinfo=tz)
+
+    monkeypatch.setattr(mod, "datetime", _FixedDatetime)
+    tool, ctx = _tool("odoo_invoices", creds_path)
+    with ctx:
+        tool.execute(kind="fournisseurs", due_within_days=7)
+    assert ["invoice_date_due", "<=", "2027-02-23"] in fake.last_invoice_domain
+
+
+def test_invoices_tool_empty_mentions_winbiz(creds_path, fake):
+    fake.invoices = []
+    tool, ctx = _tool("odoo_invoices", creds_path)
+    with ctx:
+        result = tool.execute(kind="clients")
+    assert result.success
+    assert "WinBIZ" in result.content
+
+
+def test_invoices_tool_rejects_bad_kind(creds_path, fake):
+    tool, ctx = _tool("odoo_invoices", creds_path)
+    with ctx:
+        result = tool.execute(kind="salaires")
+    assert not result.success

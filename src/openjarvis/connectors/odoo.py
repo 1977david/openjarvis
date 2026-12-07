@@ -72,6 +72,26 @@ _ATTENDANCE_FIELDS = (
 )
 _MESSAGE_FIELDS = ("body", "author_id", "date", "res_id", "record_name")
 _CHANNEL_MODELS = ("discuss.channel", "mail.channel")
+_INVOICE_FIELDS = (
+    "name",
+    "ref",
+    "partner_id",
+    "move_type",
+    "invoice_date",
+    "invoice_date_due",
+    "amount_total",
+    "amount_residual",
+    "currency_id",
+    "payment_state",
+)
+# Odoo journal-entry types for each side; refunds are credit notes ("avoirs").
+INVOICE_KINDS = {
+    "clients": ("out_invoice", "out_refund"),
+    "fournisseurs": ("in_invoice", "in_refund"),
+}
+_REFUND_TYPES = {"out_refund", "in_refund"}
+# "in_payment" means paid but not yet matched with the bank statement.
+_UNPAID_STATES = ("not_paid", "partial")
 
 _rpc_ids = itertools.count(1)
 
@@ -129,6 +149,27 @@ def _html_to_text(body: str) -> str:
     text = re.sub(r"<[^>]+>", "", text)
     text = html.unescape(text)
     return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+_PAYMENT_LABELS = {
+    "paid": "payée",
+    "in_payment": "payée (en cours de rapprochement)",
+    "reversed": "extournée",
+    "invoicing_legacy": "ancienne facturation",
+}
+
+
+def format_chf(amount: Any, currency: str = "CHF") -> str:
+    """Swiss formatting: ``CHF 1'250.50``, negatives as ``CHF -80.00``."""
+    value = float(amount or 0.0)
+    sign = "-" if value < 0 else ""
+    whole, cents = f"{abs(value):.2f}".split(".")
+    groups = []
+    while len(whole) > 3:
+        groups.insert(0, whole[-3:])
+        whole = whole[:-3]
+    groups.insert(0, whole)
+    return f"{currency} {sign}{chr(39).join(groups)}.{cents}"
 
 
 def _parse_day(value: Any, default: date) -> date:
@@ -267,7 +308,7 @@ class OdooConnector(BaseConnector):
         limit: int = _MAX_RECORDS,
     ) -> List[Dict[str, Any]]:
         available = self._fields(model)
-        fields = [f for f in wanted if f in available]
+        fields = list(dict.fromkeys(f for f in wanted if f in available))
         kwargs: Dict[str, Any] = {"fields": fields, "limit": limit}
         if order:
             kwargs["order"] = order
@@ -361,6 +402,51 @@ class OdooConnector(BaseConnector):
             return messages
         return []
 
+    def invoices(
+        self,
+        kind: str = "clients",
+        *,
+        unpaid_only: bool = True,
+        partner: str = "",
+        since: Optional[date] = None,
+        due_before: Optional[date] = None,
+    ) -> List[Dict[str, Any]]:
+        """Posted customer or supplier invoices and credit notes.
+
+        Sorted by due date, oldest first. Only posted entries are read: drafts
+        and cancelled invoices are not real debts.
+        """
+        if kind not in INVOICE_KINDS:
+            raise ValueError(f"type de facture inconnu : {kind!r}")
+        # Odoo 13 named these fields ``type`` and ``invoice_payment_state``.
+        available = self._fields("account.move")
+        type_field = "move_type" if "move_type" in available else "type"
+        pay_field = (
+            "payment_state" if "payment_state" in available else "invoice_payment_state"
+        )
+        domain: List[Any] = [
+            [type_field, "in", list(INVOICE_KINDS[kind])],
+            ["state", "=", "posted"],
+        ]
+        if unpaid_only:
+            domain.append([pay_field, "in", list(_UNPAID_STATES)])
+        if partner:
+            domain.append(["partner_id.name", "ilike", partner])
+        if since is not None:
+            domain.append(["invoice_date", ">=", since.isoformat()])
+        if due_before is not None:
+            domain.append(["invoice_date_due", "<=", due_before.isoformat()])
+        rows = self._search_read(
+            "account.move",
+            domain,
+            (*_INVOICE_FIELDS, type_field, pay_field),
+            order="invoice_date_due asc, name asc",
+        )
+        for row in rows:
+            row.setdefault("move_type", row.get(type_field))
+            row.setdefault("payment_state", row.get(pay_field))
+        return rows
+
     # ------------------------------------------------------------------
     # Formatting (French, local time)
     # ------------------------------------------------------------------
@@ -396,6 +482,49 @@ class OdooConnector(BaseConnector):
             has_gps = bool(att.get("in_latitude") or att.get("in_longitude"))
             line += " · GPS arrivée : " + ("oui" if has_gps else "non")
         return line
+
+    @staticmethod
+    def signed_residual(inv: Dict[str, Any]) -> float:
+        """Amount still due; credit notes count negative."""
+        amount = float(inv.get("amount_residual") or 0.0)
+        return -amount if inv.get("move_type") in _REFUND_TYPES else amount
+
+    @staticmethod
+    def days_overdue(inv: Dict[str, Any], today: date) -> int:
+        """Days past the due date for an unpaid invoice (0 if not overdue)."""
+        due = inv.get("invoice_date_due")
+        if not due or inv.get("payment_state") not in _UNPAID_STATES:
+            return 0
+        if inv.get("move_type") in _REFUND_TYPES:
+            return 0
+        return max(0, (today - date.fromisoformat(str(due)[:10])).days)
+
+    def format_invoice(self, inv: Dict[str, Any], today: date) -> str:
+        def day(value: Any) -> str:
+            if not value:
+                return "—"
+            return date.fromisoformat(str(value)[:10]).strftime("%d.%m.%Y")
+
+        currency = _m2o_name(inv.get("currency_id")) or "CHF"
+        refund = inv.get("move_type") in _REFUND_TYPES
+        parts = [
+            ("Avoir " if refund else "Facture ") + str(inv.get("name") or "?"),
+            _m2o_name(inv.get("partner_id")) or "?",
+            f"du {day(inv.get('invoice_date'))}",
+            f"échéance {day(inv.get('invoice_date_due'))}",
+            f"total {format_chf(inv.get('amount_total'), currency)}",
+        ]
+        state = inv.get("payment_state")
+        if state in _UNPAID_STATES:
+            parts.append(f"reste {format_chf(inv.get('amount_residual'), currency)}")
+        else:
+            parts.append(_PAYMENT_LABELS.get(state, str(state or "")))
+        if inv.get("ref"):
+            parts.append(f"réf. {inv['ref']}")
+        late = self.days_overdue(inv, today)
+        if late:
+            parts.append(f"EN RETARD de {late} jour(s)")
+        return " · ".join(p for p in parts if p)
 
     def format_message(self, msg: Dict[str, Any]) -> str:
         when = self._fmt(self._local(msg.get("date")))
@@ -530,7 +659,50 @@ class OdooConnector(BaseConnector):
                 },
                 category="knowledge",
             ),
+            ToolSpec(
+                name="odoo_invoices",
+                description=(
+                    "Lire les factures dans Odoo (module Facturation) : factures "
+                    "clients impayées et en retard, factures fournisseurs à "
+                    "payer, total dû par client. Lecture seule : ne crée, ne "
+                    "modifie et ne paie aucune facture."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "enum": sorted(INVOICE_KINDS),
+                            "description": "clients (défaut) ou fournisseurs",
+                            "default": "clients",
+                        },
+                        "status": {
+                            "type": "string",
+                            "enum": ["impayees", "toutes"],
+                            "description": "impayees (défaut) ou toutes",
+                            "default": "impayees",
+                        },
+                        "partner": {
+                            "type": "string",
+                            "description": "Filtrer sur une partie du nom du "
+                            "client ou du fournisseur",
+                        },
+                        "due_within_days": {
+                            "type": "integer",
+                            "description": "Seulement les échéances d'ici N "
+                            "jours (retards compris), ex. 7 pour la semaine",
+                        },
+                        "days_back": {
+                            "type": "integer",
+                            "description": "Avec status=toutes : factures des N "
+                            "derniers jours (défaut 90)",
+                            "default": 90,
+                        },
+                    },
+                },
+                category="knowledge",
+            ),
         ]
 
 
-__all__ = ["OdooConnector", "OdooError"]
+__all__ = ["OdooConnector", "OdooError", "format_chf"]
