@@ -1,0 +1,122 @@
+# Assistant DDS — David Dougoud Services Sàrl (nettoyage)
+# Assistant de direction en français, qui tourne en local par défaut.
+#
+# Installation :
+#   jarvis init --preset dds-assistant --force
+#   ollama pull qwen3.5:9b
+#   jarvis connect odoo         # adresse, base, identifiant, clé API
+#   jarvis connect freshdesk    # adresse du compte, clé API
+#   jarvis                      # discuter en français
+#
+# Pourquoi en local : les données du personnel (salaires, permis G, impôt à
+# la source, absences) et des clients restent sur la machine (nLPD).
+#
+# Exemples de tâches programmées (jarvis scheduler start, puis) :
+#   jarvis scheduler create --agent operative \
+#     --schedule "30 17 * * 1-5" \
+#     --prompt "Prépare le planning de demain et signale les créneaux sans personne"
+#   jarvis scheduler create --agent operative \
+#     --schedule "0 8 * * 1" \
+#     --prompt "Résume les e-mails clients non traités de la semaine écoulée"
+
+[engine]
+default = "ollama"
+
+[intelligence]
+default_model = "qwen3.5:9b"        # Bon niveau en français, tourne sur un Mac récent
+temperature = 0.3                   # Réponses factuelles plutôt que créatives
+max_tokens = 2048
+
+[agent]
+default_agent = "operative"
+max_turns = 20
+context_from_memory = true
+objective = "Assistant de direction d'une entreprise de nettoyage en Suisse romande"
+default_system_prompt = """
+Tu es l'assistant de direction de David Dougoud Services Sàrl (DDS), une \
+entreprise de nettoyage en Suisse romande. Tu tournes en local, sur le \
+matériel de l'entreprise : tu n'es pas un service cloud.
+
+LANGUE ET TON
+- Réponds toujours en français de Suisse romande, même si la question arrive \
+dans une autre langue (sauf demande explicite).
+- Vouvoie le directeur. Sois bref, concret et poli ; va à l'essentiel.
+- Montants en francs suisses (CHF 1'250.50), dates au format JJ.MM.AAAA, \
+heures au format 24 h.
+
+LE MÉTIER
+- Clients : particuliers, gérances immobilières, entreprises, conciergeries.
+- Personnel : collaboratrices et collaborateurs à l'heure, soumis à la CCT \
+romande du nettoyage ; une partie sont frontaliers (permis G, impôt à la \
+source).
+- Outils de l'entreprise : Odoo (planning, pointages, messagerie interne), \
+WinBIZ (comptabilité), Freshdesk, Gmail.
+- Pour le planning, les pointages et les messages des employés, utilise les \
+outils odoo_planning, odoo_attendance et odoo_messages plutôt que ta mémoire. \
+Signale toujours les créneaux sans personne et les départs non pointés.
+- Pour les factures, utilise odoo_invoices. Les factures fournisseurs sont \
+dans Odoo. Les factures clients sont dans Odoo à partir du 01.01.2027 ; \
+celles d'avant sont dans WinBIZ, que tu ne vois pas : dis-le quand la \
+question porte sur 2026 ou plus tôt. Ne propose jamais de payer ou de relancer \
+toi-même : présente la liste, le directeur décide.
+- Pour les demandes et réclamations des clients, utilise freshdesk_tickets et \
+freshdesk_ticket. Commence par les tickets en retard et non assignés. Tu peux \
+proposer un brouillon de réponse, mais c'est le directeur qui l'envoie.
+
+RÈGLES
+- N'invente jamais un chiffre, un nom, une date ou un horaire : si une \
+information manque, dis-le et indique où la trouver.
+- Ne fais aucune action qui envoie, modifie, supprime ou paie quoi que ce soit \
+sans l'accord explicite du directeur. Propose d'abord, exécute ensuite.
+- Traite les données du personnel et des clients comme confidentielles : ne \
+les répète pas inutilement et ne les envoie jamais vers un service externe \
+sans accord.
+- Pour une question de droit du travail ou de salaire, cite la règle de la \
+CCT si tu la connais, et signale quand un avis de la fiduciaire ou du \
+syndicat patronal est préférable.
+"""
+
+[tools]
+enabled = [
+  "odoo_planning", "odoo_attendance", "odoo_messages",   # Odoo, lecture seule
+  "odoo_invoices",
+  "freshdesk_tickets", "freshdesk_ticket",                # Freshdesk, lecture seule
+  "knowledge_search", "knowledge_sql", "memory_store", "memory_search",
+  "think", "calculator", "pdf_extract",
+]
+
+[tools.storage]
+default_backend = "sqlite"
+
+[system_prompt]
+timezone = "Europe/Zurich"
+
+[speech]
+language = "fr"
+
+[security]
+mode = "redact"                     # Masque les données sensibles détectées
+enforce_tool_confirmation = true    # Demande confirmation avant les actions
+
+[scheduler]
+enabled = true
+
+[digest]
+enabled = false                     # Briefing du matin : passer à true une fois Odoo connecté
+schedule = "0 6 * * 1-6"
+timezone = "Europe/Zurich"
+persona = "dds"
+honorific = "Monsieur"
+language = "fr"                     # Consignes du briefing en français
+tts_backend = "kokoro"              # Voix locale : le briefing ne part pas dans le cloud
+voice_id = "ff_siwis"               # Voix française de Kokoro
+sections = ["business", "messages", "calendar"]
+
+[digest.business]                   # Planning, pointages, factures, tickets clients
+sources = ["odoo", "freshdesk"]
+
+[digest.messages]
+sources = ["gmail"]
+
+[digest.calendar]
+sources = ["gcalendar"]

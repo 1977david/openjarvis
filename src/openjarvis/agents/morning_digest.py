@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 from openjarvis.agents._stubs import AgentContext, AgentResult, ToolUsingAgent
 from openjarvis.agents.digest_store import DigestArtifact, DigestStore
@@ -18,6 +18,11 @@ from openjarvis.core.registry import AgentRegistry
 from openjarvis.core.types import Message, Role, ToolCall
 
 _SECTION_PROMPTS = {
+    "business": (
+        "BUSINESS — Lead with operations needing action today: unassigned "
+        "shifts, missing check-ins or check-outs, overdue customer tickets, "
+        "overdue customer invoices and supplier bills due."
+    ),
     "messages": "MESSAGES — Prioritize provided messages or tasks needing action.",
     "calendar": "CALENDAR — Cover only provided upcoming events.",
     "health": "HEALTH — Describe only supported trends; omit raw measurements.",
@@ -25,12 +30,85 @@ _SECTION_PROMPTS = {
     "music": "MUSIC — Summarize only provided listening information.",
 }
 
+# French instructions, used when the digest ``language`` is "fr". The section
+# names in parentheses are the headings digest_collect gives the data.
+_SECTION_PROMPTS_FR = {
+    "business": (
+        "ENTREPRISE (données « BUSINESS ») — Commence par ce qui demande une "
+        "action aujourd'hui : créneaux sans personne, pointages manquants ou sans "
+        "départ, tickets clients en retard, factures clients en retard et "
+        "factures fournisseurs à payer."
+    ),
+    "messages": (
+        "MESSAGES (données « MESSAGES ») — Mets en avant les messages ou tâches "
+        "fournis qui demandent une action."
+    ),
+    "calendar": (
+        "AGENDA (données « CALENDAR ») — Ne parle que des événements à venir fournis."
+    ),
+    "health": (
+        "SANTÉ (données « HEALTH ») — Ne décris que les tendances étayées ; omets "
+        "les mesures brutes."
+    ),
+    "world": (
+        "ACTUALITÉ (données « WORLD ») — Résume uniquement les éléments "
+        "d'actualité fournis."
+    ),
+    "music": (
+        "MUSIQUE (données « MUSIC ») — Résume uniquement les informations "
+        "d'écoute fournies."
+    ),
+}
+_FR_WEEKDAYS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+_FR_MONTHS = (
+    "janvier",
+    "février",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "août",
+    "septembre",
+    "octobre",
+    "novembre",
+    "décembre",
+)
+
+
+def _now_in(tz_name: str) -> datetime:
+    """Current time in *tz_name*, or the machine's local time if unknown."""
+    try:
+        from zoneinfo import ZoneInfo
+
+        return datetime.now(ZoneInfo(tz_name))
+    except Exception:  # noqa: BLE001 — empty or unknown zone name
+        return datetime.now()
+
+
+_PACKAGE_DIR = Path(__file__).resolve().parents[1]
+# Copy bundled into the wheel by hatch ``force-include`` (see pyproject.toml).
+PACKAGED_PERSONAS_DIR = _PACKAGE_DIR / "prompts" / "personas"
+# Canonical location in a source checkout, wherever the command is run from.
+SOURCE_PERSONAS_DIR = (
+    _PACKAGE_DIR.parents[1] / "configs" / "openjarvis" / "prompts" / "personas"
+)
+
 
 def _load_persona(persona_name: str) -> str:
-    """Load a persona prompt file by name."""
+    """Load a persona prompt file by name.
+
+    Looked up, in order: ``configs/openjarvis/prompts/personas`` under the
+    current directory, the user's ``<config-dir>/prompts/personas`` (where a
+    customised copy goes), then the personas shipped with OpenJarvis, so the
+    built-in ones work without copying them anywhere.
+    """
+    filename = f"{persona_name}.md"
     search_paths = [
-        Path("configs/openjarvis/prompts/personas") / f"{persona_name}.md",
-        get_config_dir() / "prompts" / "personas" / f"{persona_name}.md",
+        Path("configs/openjarvis/prompts/personas") / filename,
+        get_config_dir() / "prompts" / "personas" / filename,
+        PACKAGED_PERSONAS_DIR / filename,
+        SOURCE_PERSONAS_DIR / filename,
     ]
     for p in search_paths:
         if p.exists():
@@ -57,6 +135,9 @@ class MorningDigestAgent(ToolUsingAgent):
         self._tts_backend = kwargs.pop("tts_backend", "cartesia")
         self._digest_store_path = kwargs.pop("digest_store_path", "")
         self._honorific = kwargs.pop("honorific", "sir")
+        # Language of the briefing instructions: "en" (default) or "fr".
+        language = str(kwargs.pop("language", "en") or "en").strip().lower()
+        self._language = "fr" if language.startswith("fr") else "en"
         super().__init__(*args, **kwargs)
 
     def _build_system_prompt(self) -> str:
@@ -69,6 +150,8 @@ class MorningDigestAgent(ToolUsingAgent):
             for section in self._sections
             if str(section).strip()
         )
+        if getattr(self, "_language", "en") == "fr":
+            return self._build_system_prompt_fr(persona_text, honorific, sections)
         section_block = "\n".join(
             f"- {_SECTION_PROMPTS.get(section, section.upper())}"
             for section in sections
@@ -97,9 +180,71 @@ class MorningDigestAgent(ToolUsingAgent):
             "- STRICT LIMIT: 200 words. Be concise."
         )
 
+    def _build_system_prompt_fr(
+        self, persona_text: str, honorific: str, sections: Dict[str, None]
+    ) -> str:
+        """French version of the system prompt."""
+        now = _now_in(self._timezone)
+        date_text = (
+            f"{_FR_WEEKDAYS[now.weekday()]} {now.day} "
+            f"{_FR_MONTHS[now.month - 1]} {now.year}"
+        )
+        section_block = "\n".join(
+            f"- {_SECTION_PROMPTS_FR.get(section, section.upper())}"
+            for section in sections
+        )
+        return (
+            f"{persona_text}\n\n"
+            f"Nous sommes le {date_text}. Il est {now:%H:%M} ({self._timezone}).\n"
+            f"Formule d'adresse à utiliser : {honorific}\n\n"
+            "Tu reçois des données structurées issues des services connectés. "
+            "Elles ont DÉJÀ été collectées et figurent dans le message de "
+            "l'utilisateur. Tu ne vas rien chercher toi-même.\n\n"
+            "Rédige un briefing oral concis, par ordre d'importance décroissante. "
+            "Ne traite que les rubriques configurées ci-dessous, et seulement si "
+            "les données collectées les étayent. Omets sans le signaler les "
+            "données et les sources absentes.\n\n"
+            f"RUBRIQUES CONFIGURÉES :\n{section_block or '- Aucune'}\n\n"
+            "Commence brièvement par la formule d'adresse et termine après le "
+            "dernier point étayé. N'ajoute ni proposition de poursuivre la "
+            "conversation ni remarque personnelle.\n\n"
+            "RÈGLES ABSOLUES (aucune exception) :\n"
+            "- UNIQUEMENT des faits présents dans les données. Aucune invention.\n"
+            "- Ne mentionne JAMAIS une source déconnectée ou indisponible.\n"
+            "- N'invente jamais de contexte personnel ; ne prétends pas avoir "
+            "agi, ne propose et ne suggère aucune action.\n"
+            "- Évoque chaque source qui a renvoyé des données, même brièvement.\n"
+            "- Pas de markdown, d'émojis, de puces ni de titres.\n"
+            "- Réponds uniquement en français, même si les données sont en "
+            "anglais.\n"
+            "- LIMITE STRICTE : 200 mots. Sois concis."
+        )
+
+    def _user_prompt(self, collected_data: str) -> str:
+        """Instruction carrying the collected data, in the briefing language."""
+        if getattr(self, "_language", "en") == "fr":
+            return (
+                "Les données collectées ci-dessous sont la seule source de faits "
+                f"pour le briefing :\n\n<collected_data>\n{collected_data}\n"
+                "</collected_data>\n\nTraite uniquement les rubriques "
+                "configurées. Omets les données et les sources manquantes. "
+                "N'ajoute ni contexte personnel ni activité. Utilise la formule "
+                "d'adresse trois fois au plus, reste sous 200 mots et réponds "
+                "en français."
+            )
+        return (
+            "The following collected data is the only factual evidence for "
+            f"the briefing:\n\n<collected_data>\n{collected_data}\n"
+            "</collected_data>\n\nUse configured sections only. Omit missing "
+            "data and sources. Do not add personal context or activities. "
+            "Use the honorific no more than three times and keep the "
+            "briefing under 200 words."
+        )
+
     def _resolve_sources(self) -> List[str]:
         """Get the list of connector IDs to query."""
         default_source_map = {
+            "business": ["odoo", "freshdesk"],
             "messages": [
                 "gmail",
                 "slack",
@@ -144,14 +289,7 @@ class MorningDigestAgent(ToolUsingAgent):
             Message(role=Role.SYSTEM, content=system_prompt),
             Message(
                 role=Role.USER,
-                content=(
-                    "The following collected data is the only factual evidence for "
-                    f"the briefing:\n\n<collected_data>\n{collected_data}\n"
-                    "</collected_data>\n\nUse configured sections only. Omit missing "
-                    "data and sources. Do not add personal context or activities. "
-                    "Use the honorific no more than three times and keep the "
-                    "briefing under 200 words."
-                ),
+                content=self._user_prompt(collected_data),
             ),
         ]
 
@@ -175,6 +313,13 @@ class MorningDigestAgent(ToolUsingAgent):
                     Message(
                         role=Role.USER,
                         content=(
+                            f"Ton briefing a obtenu {quality_score:.1f}/10. "
+                            f"Remarques : {evaluator_feedback}\n"
+                            "Corrige le briefing en tenant compte de ces remarques, "
+                            "en français."
+                        )
+                        if self._language == "fr"
+                        else (
                             f"Your briefing scored {quality_score:.1f}/10. "
                             f"Feedback: {evaluator_feedback}\n"
                             f"Please revise the briefing addressing this feedback."

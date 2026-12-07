@@ -104,3 +104,37 @@ def test_oura_line_without_day_uses_timestamp_date():
     )
 
     assert _format_doc("oura", doc).startswith("[oura] Sleep — April 1: score 82")
+
+
+def test_digest_collect_uses_connector_digest_lines():
+    """Connectors with ``digest_lines`` provide ready-made briefing lines."""
+    from openjarvis.tools.digest_collect import DigestCollectTool
+
+    class _Business:
+        def is_connected(self):
+            return True
+
+        def sync(self, **kwargs):  # pragma: no cover - must not be used
+            raise AssertionError("digest_lines connectors are not synced")
+
+        def digest_lines(self, *, hours_back=24, **_):
+            return [f"Créneaux SANS PERSONNE demain : 1 ({hours_back} h)."]
+
+    mock_gmail = MagicMock()
+    mock_gmail.return_value.is_connected.return_value = True
+    mock_gmail.return_value.sync.return_value = []
+
+    def get(name):
+        return _Business if name == "odoo" else mock_gmail
+
+    with patch.object(ConnectorRegistry, "contains", return_value=True):
+        with patch.object(ConnectorRegistry, "get", side_effect=get):
+            result = DigestCollectTool().execute(
+                sources=["gmail", "odoo"], hours_back=12
+            )
+
+    assert result.success is True
+    lines = result.content.splitlines()
+    assert lines[0] == "=== BUSINESS ==="
+    assert lines[1] == "[odoo] Créneaux SANS PERSONNE demain : 1 (12 h)."
+    assert result.metadata["total_items"] == 1

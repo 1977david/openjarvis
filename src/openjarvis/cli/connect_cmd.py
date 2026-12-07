@@ -133,6 +133,23 @@ def _connect_source(registry: object, source: str, path: str = "") -> None:
         except Exception as exc:  # noqa: BLE001
             console.print(f"[red]OAuth flow failed for {source}: {exc}[/red]")
 
+    elif getattr(connector_cls, "setup_prompts", None):
+        # Connectors that need several values (e.g. Odoo: URL, database,
+        # login, API key) declare them; ``configure`` validates and stores.
+        try:
+            instance = connector_cls()
+            if instance.is_connected():
+                console.print(f"[green]{source} is already connected.[/green]")
+                return
+            values = {
+                key: click.prompt(label, hide_input=secret)
+                for key, label, secret in connector_cls.setup_prompts
+            }
+            instance.configure(**values)
+            console.print(f"[green]{source} connected successfully.[/green]")
+        except Exception as exc:  # noqa: BLE001
+            console.print(f"[red]Setup failed for {source}: {exc}[/red]")
+
     elif auth_type == "token":
         # Token-based connectors (e.g. Oura) — prompt for personal access token
         import json

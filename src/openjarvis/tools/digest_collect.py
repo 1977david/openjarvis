@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
 from datetime import datetime, timedelta
@@ -18,6 +19,9 @@ from openjarvis.tools._stubs import BaseTool, ToolSpec
 # ---------------------------------------------------------------------------
 
 _SECTION_ORDER: List[tuple] = [
+    # Business operations: connectors that summarise what needs action today
+    # through ``digest_lines`` rather than a raw document sync.
+    ("BUSINESS", {"odoo", "freshdesk"}),
     ("HEALTH", {"oura", "apple_health", "strava"}),
     (
         "MESSAGES",
@@ -483,6 +487,8 @@ class DigestCollectTool(BaseTool):
 
         # Collect raw documents per source
         collected_docs: Dict[str, List[Document]] = {}
+        # Ready-made lines from connectors that expose ``digest_lines``.
+        collected_lines: Dict[str, List[str]] = {}
         errors: List[str] = []
 
         for source in sources:
@@ -498,6 +504,15 @@ class DigestCollectTool(BaseTool):
                     errors.append(
                         f"Connector '{source}' not connected (no credentials)"
                     )
+                    continue
+
+                # Static lookup: only a real ``digest_lines`` method counts
+                # (a mock's auto-created attributes must not opt in).
+                if inspect.getattr_static(connector, "digest_lines", None):
+                    collected_lines[source] = list(
+                        connector.digest_lines(hours_back=hours_back)
+                    )
+                    collected_docs[source] = []
                     continue
 
                 # Cap per-source to avoid overwhelming the LLM context
@@ -543,6 +558,8 @@ class DigestCollectTool(BaseTool):
                 )
             else:
                 for source in section_sources:
+                    for line in collected_lines.get(source, []):
+                        section_lines.append(f"[{source}] {line}")
                     for doc in collected_docs[source]:
                         section_lines.append(_format_doc(source, doc))
 
@@ -562,6 +579,8 @@ class DigestCollectTool(BaseTool):
         if uncategorized_sources:
             summary_parts.append("=== OTHER ===")
             for source in uncategorized_sources:
+                for line in collected_lines.get(source, []):
+                    summary_parts.append(f"[{source}] {line}")
                 for doc in collected_docs[source]:
                     summary_parts.append(_format_doc(source, doc))
             summary_parts.append("")
@@ -579,6 +598,7 @@ class DigestCollectTool(BaseTool):
                 "sources_queried": sources,
                 "sources_ok": list(collected_docs.keys()),
                 "sources_failed": errors,
-                "total_items": sum(len(v) for v in collected_docs.values()),
+                "total_items": sum(len(v) for v in collected_docs.values())
+                + sum(len(v) for v in collected_lines.values()),
             },
         )

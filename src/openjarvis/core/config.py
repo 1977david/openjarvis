@@ -1753,6 +1753,8 @@ class DigestConfig:
         default_factory=lambda: ["github", "financial", "music", "fitness"]
     )
     honorific: str = "sir"
+    # Language of the briefing instructions given to the model: "en" or "fr".
+    language: str = "en"
     voice_id: str = ""
     voice_speed: float = 1.0
     tts_backend: str = "cartesia"
@@ -1769,6 +1771,11 @@ class DigestConfig:
     )
     world: DigestSectionConfig = field(
         default_factory=lambda: DigestSectionConfig(sources=[])
+    )
+    # Business operations (planning, time tracking, tickets, invoices).
+    # Not in the default ``sections``: add "business" to enable it.
+    business: DigestSectionConfig = field(
+        default_factory=lambda: DigestSectionConfig(sources=["odoo", "freshdesk"])
     )
 
 
